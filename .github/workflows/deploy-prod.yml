@@ -154,22 +154,20 @@ jobs:
           cache-to: type=gha,mode=min,scope=app
 
   deploy:
-    runs-on: ubuntu-latest
+    # Self-hosted runner in the homelab "portfolio-demos" LXC; deploys with docker compose.
+    runs-on: [self-hosted, entrevistat]
     needs: build-app
     if: always() && needs.build-app.result == 'success'
+    timeout-minutes: 30
 
     steps:
-      - name: Deploy to Swarm manager
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.PROD_HOST }}
-          port: ${{ secrets.PROD_PORT }}
-          username: ${{ secrets.PROD_USER }}
-          key: ${{ secrets.PROD_SSH_KEY }}
-          command_timeout: 30m
-          script: |
-            set -e
-            echo "${{ secrets.GHCR_TOKEN }}" | docker login ghcr.io -u "${{ secrets.GHCR_USERNAME }}" --password-stdin
-            docker pull "${{ needs.build-app.outputs.image }}"
-            docker service update --with-registry-auth --image "${{ needs.build-app.outputs.image }}" "${{ vars.SERVICE_NAME }}"
-            docker service inspect "${{ vars.SERVICE_NAME }}" --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}'
+      - name: Deploy to homelab
+        env:
+          IMAGE: ${{ needs.build-app.outputs.image }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
+        run: |
+          set -eu
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+          /opt/bin/compose-deploy /opt/entrevistat back "$IMAGE"
