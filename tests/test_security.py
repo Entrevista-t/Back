@@ -93,3 +93,11 @@ def test_analyze_rejects_non_video_content_type(main, client):
         files={"video": ("a.webm", b"x", "text/html")},
     )
     assert response.status_code == 400
+
+
+def test_only_avatars_are_public(main, client):
+    for directory in (main.UPLOAD_DIR, main.INTERVIEW_UPLOAD_DIR):
+        (directory / "x.bin").write_bytes(b"x")
+    assert client.get("/uploads/profile_pictures/x.bin").status_code == 200
+    assert client.get("/uploads/interviews/x.bin").status_code == 404
+    assert client.get("/uploads/profile_pictures/..%2Finterviews%2Fx.bin").status_code == 404

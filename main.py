@@ -81,12 +81,12 @@ app.add_middleware(
     allow_headers=["*"],  # Allow all headers
 )
 
-# Serve uploaded profile pictures as static files
+# Only profile pictures are public; interview videos under uploads/ are never served
 UPLOAD_DIR = Path("uploads/profile_pictures")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 INTERVIEW_UPLOAD_DIR = Path("uploads/interviews")
 INTERVIEW_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+app.mount("/uploads/profile_pictures", StaticFiles(directory=UPLOAD_DIR), name="profile_pictures")
 
 
 @app.exception_handler(RequestValidationError)
