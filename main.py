@@ -287,8 +287,9 @@ async def upload_profile_picture(
 
     # Delete old photo if exists
     if usuari_actual.url_foto:
-        old_path = Path(usuari_actual.url_foto.lstrip("/"))
-        if old_path.exists():
+        old_path = Path(usuari_actual.url_foto.lstrip("/")).resolve()
+        # The stored value is untrusted: only ever delete files inside UPLOAD_DIR
+        if old_path.is_relative_to(UPLOAD_DIR.resolve()) and old_path.is_file():
             old_path.unlink(missing_ok=True)
 
     # Save file
@@ -402,8 +403,6 @@ def update_user_partial(
         user.email = user_in.email
     if user_in.password is not None:
         user.password = get_password_hash(user_in.password)
-    if user_in.url_foto is not None:
-        user.url_foto = user_in.url_foto
         
     db.commit()
     db.refresh(user)

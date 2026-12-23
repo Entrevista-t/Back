@@ -105,3 +105,35 @@ def test_only_avatars_are_public(main, client):
 
 def test_user_listing_is_gone(main, client):
     assert client.get("/usuarios", headers=bearer(main)).status_code == 405
+
+
+@pytest.mark.parametrize("stored", [
+    "{rel}",
+    "/uploads/profile_pictures/../../{rel}",
+    "{absolute}",
+])
+def test_photo_upload_never_deletes_outside_upload_dir(main, client, stored):
+    target = Path("main.py").resolve()  # cwd is the temporary app dir
+    target.write_text("keep")
+    user = main.app.dependency_overrides[main.get_db]().query().filter().first()
+    user.url_foto = stored.format(rel="main.py", absolute=target.as_posix())
+    response = client.post("/usuarios/me/foto", headers=bearer(main),
+                           files={"foto": ("a.png", b"\x89PNG\r\n\x1a\n", "image/png")})
+    assert response.status_code == 200
+    assert target.read_text() == "keep"
+
+
+def test_photo_upload_still_deletes_old_avatar(main, client):
+    old = main.UPLOAD_DIR / "old.png"
+    old.write_bytes(b"x")
+    user = main.app.dependency_overrides[main.get_db]().query().filter().first()
+    user.url_foto = "/uploads/profile_pictures/old.png"
+    client.post("/usuarios/me/foto", headers=bearer(main),
+                files={"foto": ("a.png", b"\x89PNG\r\n\x1a\n", "image/png")})
+    assert not old.exists()
+
+
+def test_patch_ignores_url_foto(main, client):
+    response = client.patch("/usuarios/1", headers=bearer(main), json={"url_foto": "../../main.py"})
+    assert response.status_code == 200
+    assert response.json()["url_foto"] is None
