@@ -84,3 +84,12 @@ def test_video_content_types(main):
         assert main.is_video_content_type(ok)
     for bad in ("text/html", "image/png", "application/json"):
         assert not main.is_video_content_type(bad)
+
+
+def test_analyze_rejects_non_video_content_type(main, client):
+    response = client.post(
+        "/analyze", headers=bearer(main),
+        data={"question": "q", "id_pregunta": "1"},
+        files={"video": ("a.webm", b"x", "text/html")},
+    )
+    assert response.status_code == 400
