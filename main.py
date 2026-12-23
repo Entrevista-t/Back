@@ -21,6 +21,7 @@ import jwt
 from jwt.exceptions import InvalidTokenError
 import os
 import logging
+import secrets
 import uuid
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
@@ -111,8 +112,8 @@ def read_root():
 
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", "")
 if not SECRET_KEY:
-    logger.warning("JWT_SECRET_KEY not set — using insecure default for development only!")
-    SECRET_KEY = "dev-only-insecure-default-change-in-production"
+    logger.warning("JWT_SECRET_KEY NOT SET! Using a random per-process secret: all sessions are invalidated on restart.")
+    SECRET_KEY = secrets.token_urlsafe(48)
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 # Token lasts 24 hours
 
