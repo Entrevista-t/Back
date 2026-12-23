@@ -324,6 +324,9 @@ def get_user(
     usuari_actual: Usuari = Depends(get_current_user) # 🔒 Protegit
 ):
     """Retorna els detalls d'un usuari específic buscant pel seu ID."""
+    if usuari_actual.id != id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No tens permís per veure aquest usuari.")
+
     user = db.query(Usuari).filter(Usuari.id == id).first()
     
     if not user:
@@ -980,7 +983,7 @@ async def analyze(
 # ==========================================
 
 @app.get("/test-pdf", tags=["Proves"])
-async def test_pdf():
+async def test_pdf(usuari_actual: Usuari = Depends(get_current_user)):
     # 1. Preparem les dades mock directament a l'API
     dades_mock = {
         "nom_usuari": "Alba Suri",
