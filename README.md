@@ -146,7 +146,6 @@ sequenceDiagram
 |--------|------|------|-------------|
 | GET | `/usuarios/me` | 🔒 JWT | Get current user's profile |
 | POST | `/usuarios` | 🔒 JWT | Create a user (internal) |
-| GET | `/usuarios` | 🔒 JWT | List all users |
 | GET | `/usuarios/{id}` | 🔒 Owner | Get user by ID |
 | PUT | `/usuarios/{id}` | 🔒 Owner | Full update (nom, email, password) |
 | PATCH | `/usuarios/{id}` | 🔒 Owner | Partial update |

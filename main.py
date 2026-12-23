@@ -336,15 +336,6 @@ def create_user(
 
     return nou_usuari
 
-@app.get("/usuarios", response_model=List[UsuariResponse], tags=["Usuaris"])
-def list_users(
-    db: Session = Depends(get_db),
-    usuari_actual: Usuari = Depends(get_current_user) # 🔒 Protegit
-):
-    """Llista tots els usuaris de la base de dades."""
-    usuaris = db.query(Usuari).all()
-    return usuaris
-
 @app.get("/usuarios/{id}", response_model=UsuariResponse, tags=["Usuaris"])
 def get_user(
     id: int, 

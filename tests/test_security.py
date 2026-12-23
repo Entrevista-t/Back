@@ -101,3 +101,7 @@ def test_only_avatars_are_public(main, client):
     assert client.get("/uploads/profile_pictures/x.bin").status_code == 200
     assert client.get("/uploads/interviews/x.bin").status_code == 404
     assert client.get("/uploads/profile_pictures/..%2Finterviews%2Fx.bin").status_code == 404
+
+
+def test_user_listing_is_gone(main, client):
+    assert client.get("/usuarios", headers=bearer(main)).status_code == 405
