@@ -40,6 +40,27 @@ def get_password_hash(password: str):
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+#--------------------------------UPLOAD CHECKS--------------------------------
+
+def sniff_image_extension(data: bytes) -> Optional[str]:
+    """Return the extension matching the file's magic bytes, or None if not an allowed image."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return ".gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+def is_video_content_type(content_type: Optional[str]) -> bool:
+    """Reject only obviously wrong types; clients send many video/* variants."""
+    if not content_type:
+        return True
+    content_type = content_type.lower()
+    return content_type.startswith(("video/", "application/octet-stream"))
+
 #--------------------------------FASTAPI APP & CONFIG--------------------------------
 
 MAX_UPLOAD_BYTES = 500 * 1024 * 1024  # 500 MB
@@ -252,8 +273,15 @@ async def upload_profile_picture(
             detail="La imatge és massa gran. Màxim 5 MB."
         )
 
+    # The stored extension comes from the content, never from the client's filename
+    ext = sniff_image_extension(contents)
+    if ext is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Tipus de fitxer no permès. Utilitza JPEG, PNG, WebP o GIF."
+        )
+
     # Generate unique filename
-    ext = Path(foto.filename or "photo.jpg").suffix or ".jpg"
     filename = f"{uuid.uuid4().hex}{ext}"
     filepath = UPLOAD_DIR / filename
 
@@ -893,7 +921,7 @@ async def analyze(
             raise HTTPException(status_code=404, detail="La pregunta especificada no existeix.")
 
     suffix = os.path.splitext(video.filename or "")[1].lower()
-    if suffix not in ALLOWED_VIDEO_EXTENSIONS:
+    if suffix not in ALLOWED_VIDEO_EXTENSIONS or not is_video_content_type(video.content_type):
         if entrevista is not None:
             entrevista.estat_proces = "error"
             db.commit()
