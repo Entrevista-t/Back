@@ -146,8 +146,7 @@ sequenceDiagram
 |--------|------|------|-------------|
 | GET | `/usuarios/me` | 🔒 JWT | Get current user's profile |
 | POST | `/usuarios` | 🔒 JWT | Create a user (internal) |
-| GET | `/usuarios` | 🔒 JWT | List all users |
-| GET | `/usuarios/{id}` | 🔒 JWT | Get user by ID |
+| GET | `/usuarios/{id}` | 🔒 Owner | Get user by ID |
 | PUT | `/usuarios/{id}` | 🔒 Owner | Full update (nom, email, password) |
 | PATCH | `/usuarios/{id}` | 🔒 Owner | Partial update |
 | DELETE | `/usuarios/{id}` | 🔒 Owner | Delete user |
@@ -464,7 +463,7 @@ Adding API dependencies (FastAPI, auth libs, etc.) only rebuilds the top layer. 
 | Variable | Required | Purpose |
 |----------|----------|---------|
 | `DATABASE_URL` | ✅ | PostgreSQL connection string (`postgresql://user:pass@host:5432/db`) |
-| `JWT_SECRET_KEY` | ✅ | Secret key for JWT token signing (falls back to insecure default in dev) |
+| `JWT_SECRET_KEY` | ✅ | Secret key for JWT token signing (if unset, a random per-process secret is used and sessions reset on restart) |
 | `GROQ_API_KEY` | ⬡ Optional | Groq API key for cloud transcription. If absent, uses local faster-whisper |
 | `GEMINI_API_KEY` | ⬡ Optional | Google Gemini API key for LLM feedback generation. If absent, returns placeholder feedback |
 

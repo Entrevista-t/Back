@@ -9,7 +9,7 @@ services:
     container_name: entrevistatt_api_debug
     ports:
       - "8000:8000"
-      - "5678:5678"
+      - "127.0.0.1:5678:5678"
     dns:
       - 8.8.8.8
       - 1.1.1.1

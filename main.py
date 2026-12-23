@@ -21,6 +21,7 @@ import jwt
 from jwt.exceptions import InvalidTokenError
 import os
 import logging
+import secrets
 import uuid
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
@@ -38,6 +39,27 @@ def get_password_hash(password: str):
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+#--------------------------------UPLOAD CHECKS--------------------------------
+
+def sniff_image_extension(data: bytes) -> Optional[str]:
+    """Return the extension matching the file's magic bytes, or None if not an allowed image."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return ".gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+def is_video_content_type(content_type: Optional[str]) -> bool:
+    """Reject only obviously wrong types; clients send many video/* variants."""
+    if not content_type:
+        return True
+    content_type = content_type.lower()
+    return content_type.startswith(("video/", "application/octet-stream"))
 
 #--------------------------------FASTAPI APP & CONFIG--------------------------------
 
@@ -59,12 +81,12 @@ app.add_middleware(
     allow_headers=["*"],  # Allow all headers
 )
 
-# Serve uploaded profile pictures as static files
+# Only profile pictures are public; interview videos under uploads/ are never served
 UPLOAD_DIR = Path("uploads/profile_pictures")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 INTERVIEW_UPLOAD_DIR = Path("uploads/interviews")
 INTERVIEW_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+app.mount("/uploads/profile_pictures", StaticFiles(directory=UPLOAD_DIR), name="profile_pictures")
 
 
 @app.exception_handler(RequestValidationError)
@@ -111,8 +133,8 @@ def read_root():
 
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", "")
 if not SECRET_KEY:
-    logger.warning("JWT_SECRET_KEY not set — using insecure default for development only!")
-    SECRET_KEY = "dev-only-insecure-default-change-in-production"
+    logger.warning("JWT_SECRET_KEY NOT SET! Using a random per-process secret: all sessions are invalidated on restart.")
+    SECRET_KEY = secrets.token_urlsafe(48)
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 # Token lasts 24 hours
 
@@ -251,15 +273,23 @@ async def upload_profile_picture(
             detail="La imatge és massa gran. Màxim 5 MB."
         )
 
+    # The stored extension comes from the content, never from the client's filename
+    ext = sniff_image_extension(contents)
+    if ext is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Tipus de fitxer no permès. Utilitza JPEG, PNG, WebP o GIF."
+        )
+
     # Generate unique filename
-    ext = Path(foto.filename or "photo.jpg").suffix or ".jpg"
     filename = f"{uuid.uuid4().hex}{ext}"
     filepath = UPLOAD_DIR / filename
 
     # Delete old photo if exists
     if usuari_actual.url_foto:
-        old_path = Path(usuari_actual.url_foto.lstrip("/"))
-        if old_path.exists():
+        old_path = Path(usuari_actual.url_foto.lstrip("/")).resolve()
+        # The stored value is untrusted: only ever delete files inside UPLOAD_DIR
+        if old_path.is_relative_to(UPLOAD_DIR.resolve()) and old_path.is_file():
             old_path.unlink(missing_ok=True)
 
     # Save file
@@ -307,15 +337,6 @@ def create_user(
 
     return nou_usuari
 
-@app.get("/usuarios", response_model=List[UsuariResponse], tags=["Usuaris"])
-def list_users(
-    db: Session = Depends(get_db),
-    usuari_actual: Usuari = Depends(get_current_user) # 🔒 Protegit
-):
-    """Llista tots els usuaris de la base de dades."""
-    usuaris = db.query(Usuari).all()
-    return usuaris
-
 @app.get("/usuarios/{id}", response_model=UsuariResponse, tags=["Usuaris"])
 def get_user(
     id: int, 
@@ -323,6 +344,9 @@ def get_user(
     usuari_actual: Usuari = Depends(get_current_user) # 🔒 Protegit
 ):
     """Retorna els detalls d'un usuari específic buscant pel seu ID."""
+    if usuari_actual.id != id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No tens permís per veure aquest usuari.")
+
     user = db.query(Usuari).filter(Usuari.id == id).first()
     
     if not user:
@@ -379,8 +403,6 @@ def update_user_partial(
         user.email = user_in.email
     if user_in.password is not None:
         user.password = get_password_hash(user_in.password)
-    if user_in.url_foto is not None:
-        user.url_foto = user_in.url_foto
         
     db.commit()
     db.refresh(user)
@@ -889,7 +911,7 @@ async def analyze(
             raise HTTPException(status_code=404, detail="La pregunta especificada no existeix.")
 
     suffix = os.path.splitext(video.filename or "")[1].lower()
-    if suffix not in ALLOWED_VIDEO_EXTENSIONS:
+    if suffix not in ALLOWED_VIDEO_EXTENSIONS or not is_video_content_type(video.content_type):
         if entrevista is not None:
             entrevista.estat_proces = "error"
             db.commit()
@@ -979,7 +1001,7 @@ async def analyze(
 # ==========================================
 
 @app.get("/test-pdf", tags=["Proves"])
-async def test_pdf():
+async def test_pdf(usuari_actual: Usuari = Depends(get_current_user)):
     # 1. Preparem les dades mock directament a l'API
     dades_mock = {
         "nom_usuari": "Alba Suri",
