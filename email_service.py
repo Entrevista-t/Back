@@ -1,3 +1,4 @@
+import html
 import os
 import resend
 import logging
@@ -67,11 +68,11 @@ def enviar_correu_benvinguda(email_desti: str, nom_usuari: str):
         return
 
     try:
-        contingut_text = f"Hola {nom_usuari},<br><br>Ens fa molta il·lusió donar-te la benvinguda a Entrevista't i acompanyar-te en el teu camí cap a l'èxit professional. A partir d'ara, tens al teu abast un espai segur on practicar, equivocar-te i polir les teves habilitats comunicatives amb l'ajuda de la nostra intel·ligència artificial.<br><br>Grava les teves respostes, rep feedback detallat a l'instant i descobreix tot el teu potencial. Estem aquí per donar-te les eines i la confiança necessàries perquè la teva propera entrevista real sigui un èxit absolut."
+        contingut_text = f"Hola {html.escape(nom_usuari)},<br><br>Ens fa molta il·lusió donar-te la benvinguda a Entrevista't i acompanyar-te en el teu camí cap a l'èxit professional. A partir d'ara, tens al teu abast un espai segur on practicar, equivocar-te i polir les teves habilitats comunicatives amb l'ajuda de la nostra intel·ligència artificial.<br><br>Grava les teves respostes, rep feedback detallat a l'instant i descobreix tot el teu potencial. Estem aquí per donar-te les eines i la confiança necessàries perquè la teva propera entrevista real sigui un èxit absolut."
 
         html_final = generar_plantilla_html(
             nom_usuari=nom_usuari,
-            titol=f"Hola, {nom_usuari} 👋",
+            titol=f"Hola, {html.escape(nom_usuari)} 👋",
             contingut=contingut_text,
             text_boto="Fer la meva primera entrevista",
             link_boto=f"{FRONTEND_URL}/practicar"
@@ -102,7 +103,7 @@ def enviar_informe_per_correu(email_desti: str, nom_usuari: str, ruta_pdf: str):
         return
 
     try:
-        contingut_text = f"Hola {nom_usuari},<br><br>Enhorabona per completar la teva simulació d'entrevista! Adjunt a aquest correu trobaràs el teu informe de rendiment detallat en format PDF.<br><br>A dins hi hem analitzat el contingut de la teva resposta, la teva fluïdesa, la teva seguretat i, fins i tot, la teva estabilitat emocional. Revisa amb calma el feedback de la IA i pren nota dels punts on pots millorar.<br><br>Recorda que la pràctica fa la perfecció: cada nova gravació és una oportunitat d'or per polir el teu discurs i destacar per sobre de la resta."
+        contingut_text = f"Hola {html.escape(nom_usuari)},<br><br>Enhorabona per completar la teva simulació d'entrevista! Adjunt a aquest correu trobaràs el teu informe de rendiment detallat en format PDF.<br><br>A dins hi hem analitzat el contingut de la teva resposta, la teva fluïdesa, la teva seguretat i, fins i tot, la teva estabilitat emocional. Revisa amb calma el feedback de la IA i pren nota dels punts on pots millorar.<br><br>Recorda que la pràctica fa la perfecció: cada nova gravació és una oportunitat d'or per polir el teu discurs i destacar per sobre de la resta."
 
         html_final = generar_plantilla_html(
             nom_usuari=nom_usuari,

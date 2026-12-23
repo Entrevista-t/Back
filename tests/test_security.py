@@ -180,3 +180,21 @@ def test_url_fetcher_allows_template_assets_and_data(pdf):
     assert result["mime_type"] == "text/html"
     pdf.safe_url_fetcher("data:text/plain,ok")
     pdf.default_url_fetcher.assert_called_once_with("data:text/plain,ok")
+
+
+@pytest.mark.parametrize("sender, extra", [
+    ("enviar_correu_benvinguda", ()),
+    ("enviar_informe_per_correu", ("missing.pdf",)),
+])
+def test_email_html_escapes_user_name(monkeypatch, sender, extra):
+    resend = MagicMock()  # nothing is sent
+    monkeypatch.setitem(sys.modules, "resend", resend)
+    monkeypatch.delitem(sys.modules, "email_service", raising=False)
+    monkeypatch.syspath_prepend(str(ROOT))
+    monkeypatch.setenv("RESEND_API_KEY", "test")
+    import email_service
+    getattr(email_service, sender)("a@example.com", '<a href="https://evil.example">x</a><script>', *extra)
+    sys.modules.pop("email_service")
+    body = resend.Emails.send.call_args.args[0]["html"]
+    assert "<a href=\"https://evil" not in body and "<script>" not in body
+    assert "&lt;a href=" in body and "&lt;script&gt;" in body
