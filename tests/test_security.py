@@ -1,0 +1,86 @@
+"""Auth, ownership and upload checks, with the heavy ML/PDF/email modules stubbed."""
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import jwt
+import pytest
+from fastapi.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(scope="module")
+def main(tmp_path_factory):
+    with pytest.MonkeyPatch.context() as mp:
+        for name in ("interview_analyzer", "passlib", "passlib.context", "pdf_generator", "email_service"):
+            mp.setitem(sys.modules, name, MagicMock())
+        mp.setenv("DATABASE_URL", "sqlite://")
+        mp.setenv("JWT_SECRET_KEY", "")
+        mp.syspath_prepend(str(ROOT))
+        mp.chdir(tmp_path_factory.mktemp("app"))  # main.py creates ./uploads
+        import main
+        yield main
+        sys.modules.pop("main", None)
+
+
+@pytest.fixture
+def client(main):
+    user = main.Usuari(id=1, nom="Test", email="a@example.com", data_creacio=datetime.now())
+    db = MagicMock()
+    db.query.return_value.filter.return_value.first.return_value = user
+    main.app.dependency_overrides[main.get_db] = lambda: db
+    yield TestClient(main.app)
+    main.app.dependency_overrides.clear()
+
+
+def bearer(main, secret=None):
+    claims = {"sub": "1", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)}
+    return {"Authorization": f"Bearer {jwt.encode(claims, secret or main.SECRET_KEY, algorithm='HS256')}"}
+
+
+def test_token_signed_with_old_default_is_rejected(main, client):
+    forged = bearer(main, "dev-only-insecure-default-change-in-production")
+    assert client.get("/usuarios/me", headers=forged).status_code == 401
+    assert client.get("/usuarios/me", headers=bearer(main)).status_code == 200
+
+
+def test_user_detail_is_owner_only(main, client):
+    assert client.get("/usuarios/1", headers=bearer(main)).status_code == 200
+    assert client.get("/usuarios/2", headers=bearer(main)).status_code == 403
+
+
+def test_test_pdf_needs_auth(client):
+    assert client.get("/test-pdf").status_code == 401
+
+
+@pytest.mark.parametrize("data, ext", [
+    (b"\xff\xd8\xff\xe0", ".jpg"),
+    (b"\x89PNG\r\n\x1a\n", ".png"),
+    (b"GIF89a", ".gif"),
+    (b"RIFF\0\0\0\0WEBPVP8 ", ".webp"),
+    (b"RIFF\0\0\0\0AVI LIST", None),
+    (b"<html></html>", None),
+    (b"", None),
+])
+def test_image_sniffing(main, data, ext):
+    assert main.sniff_image_extension(data) == ext
+
+
+def test_photo_upload_checks_content(main, client):
+    def upload(name, body):
+        return client.post("/usuarios/me/foto", headers=bearer(main), files={"foto": (name, body, "image/jpeg")})
+
+    assert upload("a.jpg", b"<script></script>").status_code == 400
+    response = upload("evil.html", b"\x89PNG\r\n\x1a\n<script>")
+    assert response.status_code == 200
+    assert response.json()["url_foto"].endswith(".png")
+
+
+def test_video_content_types(main):
+    for ok in (None, "video/webm", "video/mov", "video/x-msvideo", "application/octet-stream"):
+        assert main.is_video_content_type(ok)
+    for bad in ("text/html", "image/png", "application/json"):
+        assert not main.is_video_content_type(bad)
