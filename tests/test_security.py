@@ -137,3 +137,46 @@ def test_patch_ignores_url_foto(main, client):
     response = client.patch("/usuarios/1", headers=bearer(main), json={"url_foto": "../../main.py"})
     assert response.status_code == 200
     assert response.json()["url_foto"] is None
+
+
+@pytest.fixture
+def pdf(monkeypatch):
+    """The real pdf_generator, with WeasyPrint (needs native libraries) stubbed."""
+    monkeypatch.setitem(sys.modules, "weasyprint", MagicMock())
+    monkeypatch.delitem(sys.modules, "pdf_generator", raising=False)
+    monkeypatch.syspath_prepend(str(ROOT))
+    import pdf_generator
+    yield pdf_generator
+    sys.modules.pop("pdf_generator", None)
+
+
+def test_report_escapes_untrusted_text(pdf):
+    payload = "<link rel=attachment href=file:///proc/self/environ>"
+    fields = ("nom_usuari", "pregunta", "transcripcio", "feedback_ia", "emocio_predominant", "data")
+    numbers = ("score", "contingut", "fluidesa", "estructura", "seguretat", "lexic", "emocional", "wpm", "temps_parla")
+    html = pdf.render_report_html({**dict.fromkeys(numbers, 50), **dict.fromkeys(fields, payload)})
+    assert "<link" not in html
+    assert "&lt;link rel=attachment" in html
+
+
+@pytest.mark.parametrize("url", [
+    "file:///proc/self/environ",
+    "FILE:///etc/passwd",
+    "http://example.com/x.png",
+    "https://example.com/x.png",
+    "ftp://example.com/x",
+    "{templates}/../main.py",
+    "{templates}/%2e%2e/main.py",
+])
+def test_url_fetcher_blocks(pdf, url):
+    with pytest.raises(ValueError):
+        pdf.safe_url_fetcher(url.format(templates=pdf.TEMPLATE_DIR.as_uri()))
+
+
+def test_url_fetcher_allows_template_assets_and_data(pdf):
+    result = pdf.safe_url_fetcher((pdf.TEMPLATE_DIR / "informe.html").as_uri())
+    with result["file_obj"] as asset:
+        assert asset.read()
+    assert result["mime_type"] == "text/html"
+    pdf.safe_url_fetcher("data:text/plain,ok")
+    pdf.default_url_fetcher.assert_called_once_with("data:text/plain,ok")
