@@ -1,4 +1,6 @@
 """Account deletion against a real (SQLite) database, so the ORM relationships are exercised."""
+from unittest.mock import MagicMock
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -59,3 +61,27 @@ def test_delete_never_touches_files_outside_the_upload_dirs(main, db):  # noqa: 
     db.commit()
     assert TestClient(main.app).delete("/usuarios/1", headers=bearer(main)).status_code == 200
     assert outside.read_text() == "keep"
+
+
+def test_delete_goes_on_when_a_file_cannot_be_removed(main, db, monkeypatch):  # noqa: F811
+    _account(main, db, 1, "stuck.webm", "stuck.png")
+    unlink, tried = main.Path.unlink, []
+
+    def fail_first(self, *args, **kwargs):
+        tried.append(self.name)
+        if len(tried) == 1:
+            raise PermissionError(self.name)
+        unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(main.Path, "unlink", fail_first)
+    assert TestClient(main.app).delete("/usuarios/1", headers=bearer(main)).status_code == 200
+    assert db.query(main.Usuari).count() == 0
+    assert (main.UPLOAD_DIR / "stuck.png").exists() and not (main.INTERVIEW_UPLOAD_DIR / "stuck.webm").exists()
+
+
+def test_delete_keeps_the_files_when_the_commit_fails(main, db, monkeypatch):  # noqa: F811
+    _account(main, db, 1, "kept.webm", "kept.png")
+    monkeypatch.setattr(db, "commit", MagicMock(side_effect=RuntimeError("database")))
+    client = TestClient(main.app, raise_server_exceptions=False)
+    assert client.delete("/usuarios/1", headers=bearer(main)).status_code == 500
+    assert (main.INTERVIEW_UPLOAD_DIR / "kept.webm").exists() and (main.UPLOAD_DIR / "kept.png").exists()

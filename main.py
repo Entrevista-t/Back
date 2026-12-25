@@ -67,7 +67,10 @@ def remove_upload(url: Optional[str], directory: Path) -> None:
         return
     path = Path(url.lstrip("/")).resolve()
     if path.is_relative_to(directory.resolve()) and path.is_file():
-        path.unlink(missing_ok=True)
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            logger.error("Could not delete %s", path, exc_info=True)
 
 def discard_file(path) -> None:
     """Delete a temporary file. A failure is logged, never raised: it must not change the result of the work before it."""
