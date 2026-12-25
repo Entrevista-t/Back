@@ -1,4 +1,5 @@
 import mimetypes
+import os
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -40,6 +41,10 @@ def generar_pdf_entrevista(dades: dict) -> str:
     with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp_file:
         ruta_pdf = tmp_file.name
         
-    HTML(string=html_out, url_fetcher=safe_url_fetcher).write_pdf(ruta_pdf)
+    try:
+        HTML(string=html_out, url_fetcher=safe_url_fetcher).write_pdf(ruta_pdf)
+    except Exception:
+        os.unlink(ruta_pdf)
+        raise
     
     return ruta_pdf

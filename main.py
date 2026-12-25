@@ -69,6 +69,19 @@ def remove_upload(url: Optional[str], directory: Path) -> None:
     if path.is_relative_to(directory.resolve()) and path.is_file():
         path.unlink(missing_ok=True)
 
+def discard_file(path) -> None:
+    """Delete a temporary file. A failure is logged, never raised: it must not change the result of the work before it."""
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError:
+        logger.error("Could not delete %s", path, exc_info=True)
+
+def clear_recording_url(entrevista: Entrevista, video_path: str) -> None:
+    """Empty url_video once its file is gone. A newer upload for the same interview keeps its own reference."""
+    path = Path(video_path)
+    if entrevista.url_video == f"/{path.as_posix()}" and not path.exists():
+        entrevista.url_video = None
+
 #--------------------------------FASTAPI APP & CONFIG--------------------------------
 
 MAX_UPLOAD_BYTES = 500 * 1024 * 1024  # 500 MB
@@ -839,11 +852,14 @@ def _generate_and_send_report(result: dict, question: str, user_name: str, user_
     }
 
     ruta_pdf = generar_pdf_entrevista(dades_informe)
-    enviar_informe_per_correu(
-        email_desti=user_email,
-        nom_usuari=user_name,
-        ruta_pdf=ruta_pdf,
-    )
+    try:
+        enviar_informe_per_correu(
+            email_desti=user_email,
+            nom_usuari=user_name,
+            ruta_pdf=ruta_pdf,
+        )
+    finally:
+        discard_file(ruta_pdf)
 
 
 def _process_interview_background(
@@ -856,7 +872,11 @@ def _process_interview_background(
 ) -> None:
     db = SessionLocal()
     try:
-        result = analyze_interview(video_path, question, language)
+        try:
+            result = analyze_interview(video_path, question, language)
+        finally:
+            # The analysis is the only reader of the recording, so it goes whatever the outcome
+            discard_file(video_path)
 
         entrevista = db.query(Entrevista).filter(Entrevista.id == interview_id).first()
         if not entrevista:
@@ -864,6 +884,7 @@ def _process_interview_background(
             return
 
         entrevista.metriques = result
+        clear_recording_url(entrevista, video_path)
         entrevista.estat_proces = "completat"
         db.commit()
 
@@ -880,6 +901,7 @@ def _process_interview_background(
             entrevista = db.query(Entrevista).filter(Entrevista.id == interview_id).first()
             if entrevista:
                 entrevista.estat_proces = "error"
+                clear_recording_url(entrevista, video_path)
                 db.commit()
         except Exception:
             db.rollback()
@@ -985,8 +1007,13 @@ async def analyze(
         entrevista.metriques = None
         entrevista.estat_proces = "processant"
 
-    db.commit()
-    db.refresh(entrevista)
+    try:
+        db.commit()
+        db.refresh(entrevista)
+    except Exception:
+        # No analysis will start for this file (for example, the account was deleted during the upload)
+        discard_file(stored_path)
+        raise
 
     background_tasks.add_task(
         _process_interview_background,
@@ -1012,7 +1039,7 @@ async def analyze(
 # ==========================================
 
 @app.get("/test-pdf", tags=["Proves"])
-async def test_pdf(usuari_actual: Usuari = Depends(get_current_user)):
+async def test_pdf(background_tasks: BackgroundTasks, usuari_actual: Usuari = Depends(get_current_user)):
     # 1. Preparem les dades mock directament a l'API
     dades_mock = {
         "nom_usuari": "Alba Suri",
@@ -1032,7 +1059,8 @@ async def test_pdf(usuari_actual: Usuari = Depends(get_current_user)):
     } 
     
     ruta_pdf = generar_pdf_entrevista(dades_mock)
-    
+    background_tasks.add_task(discard_file, ruta_pdf)  # runs after the response is sent
+
     return FileResponse(
         ruta_pdf, 
         filename="informe_mock.pdf", 
@@ -1079,6 +1107,7 @@ async def test_full_report(background_tasks: BackgroundTasks, usuari_actual: Usu
         nom_usuari=usuari_actual.nom, 
         ruta_pdf=ruta_pdf
     )
+    background_tasks.add_task(discard_file, ruta_pdf)  # after the mail, which reads it
 
     return FileResponse(
         path=ruta_pdf, 

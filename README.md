@@ -188,7 +188,7 @@ sequenceDiagram
 |--------|------|------|-------------|
 | POST | `/analyze` | 🔒 JWT | Upload video, mark interview as processing, queue AI analysis |
 
-> **`/analyze`** accepts `multipart/form-data` with fields: `video` (file), `question` (text), `language` (default: `ca`), and either `id_pregunta` (create-on-upload) or `id_entrevista` (existing pending interview). It returns `202 Accepted` after the video is stored and the interview is marked `processant`; full analysis continues in the background. Max upload: 500 MB. Allowed formats: `.mp4`, `.avi`, `.mov`, `.mkv`, `.webm`, `.m4v`, `.wmv`.
+> **`/analyze`** accepts `multipart/form-data` with fields: `video` (file), `question` (text), `language` (default: `ca`), and either `id_pregunta` (create-on-upload) or `id_entrevista` (existing pending interview). It returns `202 Accepted` after the video is stored and the interview is marked `processant`; full analysis continues in the background. Max upload: 500 MB. Allowed formats: `.mp4`, `.avi`, `.mov`, `.mkv`, `.webm`, `.m4v`, `.wmv`. The uploaded file is deleted when the analysis ends; `url_video` is `null` from then on.
 
 #### ⚙️ System
 
