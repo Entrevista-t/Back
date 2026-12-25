@@ -61,6 +61,14 @@ def is_video_content_type(content_type: Optional[str]) -> bool:
     content_type = content_type.lower()
     return content_type.startswith(("video/", "application/octet-stream"))
 
+def remove_upload(url: Optional[str], directory: Path) -> None:
+    """Delete a stored upload. The value is untrusted: only files inside `directory` are ever removed."""
+    if not url:
+        return
+    path = Path(url.lstrip("/")).resolve()
+    if path.is_relative_to(directory.resolve()) and path.is_file():
+        path.unlink(missing_ok=True)
+
 #--------------------------------FASTAPI APP & CONFIG--------------------------------
 
 MAX_UPLOAD_BYTES = 500 * 1024 * 1024  # 500 MB
@@ -286,11 +294,7 @@ async def upload_profile_picture(
     filepath = UPLOAD_DIR / filename
 
     # Delete old photo if exists
-    if usuari_actual.url_foto:
-        old_path = Path(usuari_actual.url_foto.lstrip("/")).resolve()
-        # The stored value is untrusted: only ever delete files inside UPLOAD_DIR
-        if old_path.is_relative_to(UPLOAD_DIR.resolve()) and old_path.is_file():
-            old_path.unlink(missing_ok=True)
+    remove_upload(usuari_actual.url_foto, UPLOAD_DIR)
 
     # Save file
     with open(filepath, "wb") as f:
@@ -426,9 +430,16 @@ def delete_user(
             detail="Usuari no trobat"
         )
         
+    foto = user.url_foto
+    videos = [entrevista.url_video for entrevista in user.entrevistes]
     db.delete(user)
     db.commit()
-    
+
+    # Only after the commit, so a failed delete never leaves an account without its files
+    remove_upload(foto, UPLOAD_DIR)
+    for video in videos:
+        remove_upload(video, INTERVIEW_UPLOAD_DIR)
+
     return {"message": f"Usuari amb ID {id} eliminat correctament"}
 
 # ==========================================

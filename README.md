@@ -149,7 +149,7 @@ sequenceDiagram
 | GET | `/usuarios/{id}` | 🔒 Owner | Get user by ID |
 | PUT | `/usuarios/{id}` | 🔒 Owner | Full update (nom, email, password) |
 | PATCH | `/usuarios/{id}` | 🔒 Owner | Partial update |
-| DELETE | `/usuarios/{id}` | 🔒 Owner | Delete user |
+| DELETE | `/usuarios/{id}` | 🔒 Owner | Delete user, with the account's interviews and uploaded files |
 
 #### 🏷️ Categories (Categories)
 

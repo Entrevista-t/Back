@@ -16,7 +16,7 @@ class Usuari(Base):
     data_creacio = Column(DateTime, server_default=func.now())
     url_foto = Column(String(500), nullable=True)
 
-    entrevistes = relationship("Entrevista", back_populates="usuari")
+    entrevistes = relationship("Entrevista", back_populates="usuari", cascade="all, delete-orphan")
 
 
 class Categoria(Base):
