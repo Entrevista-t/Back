@@ -14,7 +14,7 @@ PUBLIC = {
     ("GET", "/"),
     ("GET", "/health"),
     ("POST", "/auth/login"),
-    ("POST", "/auth/register"),  # the login screen, never the demo; sends the welcome email
+    ("POST", "/auth/register"),  # the sign-up form
     ("GET", "/categorias"),
     ("GET", "/preguntas"),
     ("GET", "/preguntas/random"),
@@ -23,6 +23,16 @@ PUBLIC = {
 
 def _routes(app):
     return {(method, route.path) for route in app.routes if isinstance(route, APIRoute) for method in route.methods}
+
+
+# Everything else the app serves. None of these asks for a token, so a new one must be looked at.
+OTHER_ROUTES = [
+    ("Mount", "/uploads/profile_pictures"),
+    ("Route", "/docs"),
+    ("Route", "/docs/oauth2-redirect"),
+    ("Route", "/openapi.json"),
+    ("Route", "/redoc"),
+]
 
 
 @pytest.fixture
@@ -56,15 +66,31 @@ def test_every_other_route_needs_a_token(main, anonymous):  # noqa: F811
         assert not mock.called, name
 
 
+def test_nothing_else_is_served(main):  # noqa: F811
+    other = [(type(route).__name__, route.path) for route in main.app.routes if not isinstance(route, APIRoute)]
+    assert sorted(other) == sorted(OTHER_ROUTES)
+
+
 def test_the_public_reads_call_no_provider(main, anonymous):  # noqa: F811
     client, db, providers = anonymous
-    query = db.query.return_value
-    query.filter.return_value = query.order_by.return_value = query
-    query.all.return_value, query.first.return_value = [], None
+    rows = {main.Categoria: main.Categoria(id=1, nom="c"),
+            main.Pregunta: main.Pregunta(id=1, text_pregunta="q", id_categoria=1)}
+
+    def query_for(model):  # one made-up row each, so the reads run to the end
+        query = MagicMock()
+        query.filter.return_value = query.order_by.return_value = query
+        query.all.return_value, query.first.return_value = [rows[model]], rows[model]
+        return query
+
+    db.query.side_effect = query_for
     for method, path in sorted(PUBLIC):
         if method == "GET":
-            response = client.get(path, params={"categoria_id": 1})
-            assert response.status_code in (200, 307, 404), (path, response.status_code)
+            for params in ({}, {"categoria_id": 1}):
+                response = client.get(path, params=params)
+                if path == "/preguntas/random" and not params:
+                    assert response.status_code == 422, response.status_code  # the category is required
+                else:
+                    assert response.status_code in (200, 307), (path, params, response.status_code)
     db.add.assert_not_called()
     db.commit.assert_not_called()
     for name, mock in providers.items():
