@@ -131,12 +131,15 @@ def test_nothing_is_left_when_the_pdf_or_the_mail_fails(main, app, monkeypatch):
 
 
 def test_nothing_is_left_when_the_account_goes_during_the_analysis(main, app, monkeypatch):  # noqa: F811
+    deleted = []  # an assert in here would be swallowed by the background task
+
     def analyze(*_):
-        assert app.client.delete("/usuarios/1", headers=bearer(main)).status_code == 200
+        deleted.append(app.client.delete("/usuarios/1", headers=bearer(main)).status_code)
         return RESULT
 
     monkeypatch.setattr(main, "analyze_interview", analyze)
     app.upload()
+    assert deleted == [200]
     assert app.files() == []
     app.resend.Emails.send.assert_not_called()
 
